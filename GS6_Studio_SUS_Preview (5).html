@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GS6 Studio · SUS 谱面预览原型</title>
+<style>
+:root{color-scheme:dark;--bg:#0c101a;--panel:#151c2b;--line:#27334a;--muted:#94a3b8;--text:#edf2ff;--accent:#8b9cff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+header{padding:20px 18px;border-bottom:1px solid var(--line);background:#101727}h1{margin:0;font-size:22px}header p{margin:5px 0 0;color:var(--muted)}
+main{max-width:1100px;margin:auto;padding:18px;display:grid;gap:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1}button,.filebtn{border:1px solid #455477;background:#263454;color:white;padding:9px 13px;border-radius:9px;cursor:pointer}
+input[type=file]{max-width:100%}input,select{background:#0e1523;color:var(--text);border:1px solid var(--line);padding:8px;border-radius:8px}
+.muted{color:var(--muted)}.stats{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.pill{background:#202b40;padding:5px 9px;border-radius:20px;color:#cbd5e1;font-size:12px}
+#viewport{overflow:auto;max-height:68vh;border:1px solid var(--line);border-radius:10px;background:#0b1220}
+#chart{min-width:760px;padding:12px}.measure{display:grid;grid-template-columns:54px 1fr;border-bottom:1px solid #263249;min-height:68px}
+.measureNo{color:#8090aa;padding:7px 5px;font-variant-numeric:tabular-nums}
+.lanes{display:grid;grid-template-columns:repeat(16,minmax(30px,1fr));position:relative;background-image:linear-gradient(to right,transparent calc(100% - 1px),#263249 1px);background-size:calc(100% / 16) 100%}
+.note{position:absolute;width:11px;height:11px;border-radius:3px;background:#9baaff;transform:translate(-50%,-50%);top:50%;box-shadow:0 0 8px #8295ff88}
+.note.long{height:34px;border-radius:6px;background:#6ed5c2}
+.note.special{background:#ffbf69}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:10px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;background:#9baaff}.dot.long{background:#6ed5c2}.dot.special{background:#ffbf69}
+table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;border-bottom:1px solid var(--line);padding:7px}
+#status{white-space:pre-wrap;color:#fbbf24}.small{font-size:12px}
+@media(max-width:600px){main{padding:10px}.panel{padding:12px}h1{font-size:19px}}
+</style>
+</head>
+<body>
+<header><h1>GS6 Studio <span class="muted">/ SUS Preview</span></h1><p>本地谱面预览原型 · 文件只在当前浏览器中读取</p></header>
+<main>
+<section class="panel">
+ <div class="row"><strong>导入 SUS 谱面</strong><span class="grow"></span><label class="filebtn">选择 .sus 文件<input id="file" type="file" accept=".sus,.txt" hidden></label></div>
+ <div id="meta" class="stats"><span class="pill">等待导入文件</span></div>
+ <p id="status" class="small">提示：当前版本先按 SUS 小节、通道和十六进制事件进行可视化；不同 SUS 通道的音符语义还需结合目标游戏规则校验。</p>
+</section>
+<section class="panel">
+ <div class="row"><strong>谱面时间轴</strong><span class="grow"></span><label class="small muted">显示通道 <select id="filter"><option value="all">全部</option></select></label><button id="zoomOut">－</button><button id="zoomIn">＋</button></div>
+ <div id="viewport"><div id="chart"><div class="muted">导入 SUS 后显示谱面事件</div></div></div>
+ <div class="legend"><span><i class="dot"></i>一般事件</span><span><i class="dot long"></i>长数据段（暂按可视长度显示）</span><span><i class="dot special"></i>特殊/非标准通道</span></div>
+</section>
+<section class="panel">
+ <strong>解析到的通道</strong>
+ <div id="channels" class="muted small" style="margin-top:8px">暂无数据</div>
+</section>
+</main>
+<script>
+const $=s=>document.querySelector(s);let parsed=[],zoom=1,sourceName='';
+function parse(text){
+ const lines=text.replace(/\r/g,'').split('\n'), rows=[], headers={};
+ const re=/^#(\d{3})([0-9A-Za-z]{2}):\s*([0-9A-Fa-f]+)\s*$/;
+ for(const raw of lines){const line=raw.trim();if(!line||line.startsWith('//'))continue;
+  let m=line.match(re);if(m){let measure=+m[1],channel=m[2].toUpperCase(),data=m[3].toUpperCase();let pairs=[];
+   // SUS event strings are represented as two-character object IDs; zero pairs are empty.
+   const n=Math.floor(data.length/2);for(let i=0;i<n;i++){let id=data.slice(i*2,i*2+2);if(id!=='00')pairs.push({pos:i/n,id});}
+   if(pairs.length)rows.push({measure,channel,data,pairs});continue;}
+  m=line.match(/^#([A-Z0-9_]+)\s+(.+)$/i);if(m)headers[m[1].toUpperCase()]=m[2].replace(/^"|"$/g,'');
+ }
+ return {rows,headers};
+}
+function render(){
+ const chart=$('#chart'),f=$('#filter').value;chart.innerHTML='';
+ const selected=parsed.filter(r=>f==='all'||r.channel===f);
+ if(!selected.length){chart.innerHTML='<div class="muted">没有可显示的事件</div>';return;}
+ const measures=[...new Set(selected.map(r=>r.measure))].sort((a,b)=>a-b);
+ for(const measure of measures){const wrap=document.createElement('div');wrap.className='measure';const no=document.createElement('div');no.className='measureNo';no.textContent=String(measure).padStart(3,'0');const lanes=document.createElement('div');lanes.className='lanes';lanes.style.minHeight=(64*zoom)+'px';
+  selected.filter(r=>r.measure===measure).forEach(r=>r.pairs.forEach(p=>{const x=document.createElement('i');x.className='note'+(r.data.length>64?' long':'')+(!/^[0-9A-F]{2}$/.test(r.channel)?' special':'');x.style.left=(p.pos*100)+'%';x.title=`小节 ${measure} · 通道 ${r.channel} · 对象 ${p.id} · 位置 ${(p.pos*100).toFixed(1)}%`;lanes.appendChild(x)}));
+  wrap.append(no,lanes);chart.appendChild(wrap);
+ }
+}
+$('#file').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;sourceName=file.name;const txt=await file.text();const out=parse(txt);parsed=out.rows;
+ const measures=[...new Set(parsed.map(r=>r.measure))];const channels=[...new Set(parsed.map(r=>r.channel))].sort();
+ $('#meta').innerHTML='';[['文件',file.name],['通道行',parsed.length],['事件对象',parsed.reduce((a,r)=>a+r.pairs.length,0)],['小节数',measures.length],['Ticks/beat',out.headers.REQUEST||'未声明']].forEach(([k,v])=>{let s=document.createElement('span');s.className='pill';s.textContent=k+': '+v;$('#meta').appendChild(s)});
+ $('#filter').innerHTML='<option value="all">全部</option>'+channels.map(c=>`<option value="${c}">${c}</option>`).join('');
+ $('#channels').textContent=channels.length?channels.join(' · '):'未识别到标准小节通道';
+ $('#status').textContent='已载入 '+file.name+'。当前预览显示 SUS 数据对象位置，不会擅自将未验证的通道解释为特定音符类型。';
+ render();
+});
+$('#filter').addEventListener('change',render);$('#zoomIn').onclick=()=>{zoom=Math.min(2.5,zoom*1.2);render()};$('#zoomOut').onclick=()=>{zoom=Math.max(.5,zoom/1.2);render()};
+</script>
+</body></html>
