@@ -1,0 +1,184 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GS6 Studio V2</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10121c;color:#f4f5ff;font-family:Arial,sans-serif}
+header{padding:20px;background:#191d2d;font-size:24px;font-weight:bold}
+main{max-width:850px;margin:auto;padding:15px}
+section{background:#1b2031;padding:17px;border-radius:14px;margin-bottom:16px}
+h2{font-size:19px;margin-top:0}
+label{display:block;margin-top:12px;font-size:14px;color:#cbd0e5}
+input,textarea,select{
+ width:100%;padding:12px;margin-top:6px;border-radius:8px;
+ background:#101522;border:1px solid #454b63;color:white;
+}
+textarea{min-height:160px;font-family:monospace}
+button{background:#7958ee;color:white;border:0;padding:12px 17px;
+ border-radius:9px;margin:9px 5px 0 0;cursor:pointer}
+.secondary{background:#343b52}
+small{color:#aab0c8}
+#status{color:#8fe4ad;margin-top:10px}
+</style>
+</head>
+<body>
+<header>🎼 GS6 Studio V2</header>
+<main>
+
+<section>
+<h2>① ChartInfo 填写</h2>
+<small>每一项自己填写，不会自动填入歌曲资料。</small>
+
+<label>歌曲名称：</label>
+<input id="title" placeholder="填写歌曲名称">
+
+<label>编曲：</label>
+<input id="composer" placeholder="填写编曲">
+
+<label>作词：</label>
+<input id="lyricist" placeholder="填写作词">
+
+<label>演唱：</label>
+<input id="vocal" placeholder="填写演唱者">
+
+<label>谱师：</label>
+<input id="designer" placeholder="填写谱师">
+
+<label>歌曲时长（秒）：</label>
+<input id="duration" type="number" step="0.01" placeholder="填写歌曲时长">
+
+<label>谱面偏移（毫秒）：</label>
+<input id="offset" type="number" placeholder="填写 Offset">
+
+<label>曲目 ID：</label>
+<input id="musicId" placeholder="填写曲目 ID">
+
+<label>Format Version：</label>
+<input id="formatVersion" type="number" value="1">
+
+<h3>难度等级</h3>
+<div id="difficulties"></div>
+
+<label>自定义字段名称：</label>
+<input id="customKey" placeholder="例如：版权信息">
+
+<label>自定义字段内容：</label>
+<input id="customValue" placeholder="填写内容">
+<button onclick="addCustom()">添加自定义字段</button>
+<div id="customList"></div>
+
+<button onclick="generateChartInfo()">生成 ChartInfo.json</button>
+<button class="secondary" onclick="downloadChartInfo()">下载 ChartInfo.json</button>
+<textarea id="jsonOutput" placeholder="生成后的 ChartInfo 将显示在这里"></textarea>
+<div id="jsonStatus"></div>
+</section>
+
+<section>
+<h2>② SUS 谱面导入</h2>
+<input type="file" id="susFile" accept=".sus,.txt">
+<div id="susStatus">等待导入谱面</div>
+<textarea id="susText" placeholder="导入后显示 SUS 原文"></textarea>
+<button onclick="analyzeSUS()">解析谱面</button>
+<button onclick="downloadSUS()">导出 SUS</button>
+<div id="susInfo"></div>
+</section>
+
+<section>
+<h2>③ 音乐版本</h2>
+<label>上传音乐（可多选）：</label>
+<input type="file" id="musicFiles" accept="audio/*" multiple>
+<label>上传封面：</label>
+<input type="file" id="coverFile" accept="image/*">
+<label>上传原曲 MV：</label>
+<input type="file" id="originalMV" accept="video/*">
+<label>上传 2D MV：</label>
+<input type="file" id="twoDMV" accept="video/*">
+<div id="resourceStatus"></div>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+
+const difficultyNames=[
+ "Easy","Normal","Hard","Expert","Master","Append"
+];
+
+difficultyNames.forEach(name=>{
+ const div=document.createElement("div");
+ div.innerHTML=`
+ <label>${name} 等级：</label>
+ <input type="number" id="level_${name}" placeholder="填写等级">
+ `;
+ $("difficulties").appendChild(div);
+});
+
+let customFields={};
+
+function addCustom(){
+ const k=$("customKey").value.trim();
+ const v=$("customValue").value;
+ if(!k)return alert("请填写字段名称");
+ customFields[k]=v;
+ $("customList").textContent=
+  Object.entries(customFields).map(([a,b])=>a+"："+b).join("；");
+ $("customKey").value="";
+ $("customValue").value="";
+}
+
+function generateChartInfo(){
+ const info={
+  title:$("title").value,
+  composer:$("composer").value,
+  lyricist:$("lyricist").value,
+  vocal:$("vocal").value,
+  designer:$("designer").value,
+  song_duration:Number($("duration").value)||0,
+  offset:Number($("offset").value)||0,
+  music_id:$("musicId").value,
+  format_version:Number($("formatVersion").value)||1,
+  difficulties:{}
+ };
+
+ difficultyNames.forEach(name=>{
+  const value=$("level_"+name).value;
+  if(value!==""){
+   info.difficulties[name.toLowerCase()]={level:Number(value)};
+  }
+ });
+
+ info.custom=customFields;
+
+ $("jsonOutput").value=JSON.stringify(info,null,2);
+ $("jsonStatus").textContent="JSON 已生成。注意：字段映射仍需按 GS6 实际格式校准。";
+}
+
+function downloadChartInfo(){
+ if(!$("jsonOutput").value)generateChartInfo();
+ const blob=new Blob(
+  [$("jsonOutput").value],
+  {type:"application/json;charset=utf-8"}
+ );
+ downloadBlob(blob,"ChartInfo.json");
+}
+
+function downloadBlob(blob,name){
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");
+ a.href=url;a.download=name;a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+$("susFile").addEventListener("change",async e=>{
+ const f=e.target.files[0];
+ if(!f)return;
+ try{
+  const text=await f.text();
+  $("susText").value=text;
+  $("susStatus").textContent="导入成功："+f.name;
+  analyzeSUS();
+ }catch(err){
+  $("susStatus").textContent="读取失败："
